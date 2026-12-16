@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Side Dock Demo v2</title>
+<meta name="claude:search" content="A clickable demo of an Android side dock. Hold the edge tab and swipe inward to open a vertical icon dock with straight scrolling, edge fade, app and phone-setting shortcuts, and sliders to tune spacing, size and position.">
+<style>
+:root{color-scheme:light;--bg:#f2f2f4;--fg:#17171a;--card:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101012;--fg:#eee;--card:#1c1c20}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101012;--fg:#eee;--card:#1c1c20}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+main{max-width:380px;margin:auto;padding:12px}
+#phone{position:relative;height:560px;border-radius:28px;overflow:hidden;background:#8a8a90;color:#fff;user-select:none}
+#hint{position:absolute;bottom:14px;width:100%;text-align:center;font-size:13px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+#tab,#dock,#panel{position:absolute;background:#000}
+#tab{touch-action:none;width:28px;background:none;display:flex}
+#tab i{width:14px;height:100%;background:#000}
+#dock{touch-action:none}#panel{touch-action:pan-y}
+#wrap{position:relative;overflow:hidden}
+#list{position:absolute;inset:0}
+#dock button{position:absolute;left:0;width:100%;display:block;border:0;background:none;padding:0;color:#fff;will-change:transform,opacity}
+svg{width:1em;height:1em;fill:currentColor;fill-rule:evenodd;vertical-align:middle}
+#dock,#panel{transition:transform .3s cubic-bezier(.2,.8,.2,1),opacity .3s,visibility .3s}
+#dock.hide,#panel.hide{visibility:hidden;opacity:0!important;transform:translateX(var(--off))}
+.fake{margin:24px;height:70px;border-radius:14px;background:#ffb35c}.fake+.fake{background:#4fd1c5;height:120px}.fake+.fake+.fake{background:#f7f7f7;height:90px}
+#dock button.on svg{filter:drop-shadow(0 0 6px #fff)}
+#list.round svg{width:.8em;height:.8em;padding:.28em;border-radius:50%;background:rgba(255,255,255,.16);box-sizing:content-box}
+#list.neon svg{filter:drop-shadow(0 0 5px currentColor)}
+#panel button.sel{background:#fff;color:#000}
+#panel{background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-radius:18px;padding:12px;max-height:380px;overflow:auto;box-sizing:border-box}
+#panel button{background:#26262b;color:#fff;border:0;border-radius:10px;padding:9px 11px;margin:3px;font-size:15px}
+.row{display:flex;justify-content:space-between;align-items:center;margin:6px 0;gap:6px}
+section{background:var(--card);border-radius:16px;padding:12px;margin-top:12px}
+label{display:block;margin:10px 0}input[type=range]{width:100%}
+</style></head><body><main>
+<div id="phone">
+<div class="fake"></div><div class="fake"></div><div class="fake"></div>
+<div id="hint">Hold the black edge tab, then swipe inward</div>
+<div id="tab"><i></i></div><div id="dock"><div id="wrap"><div id="list"></div></div></div><div id="panel"></div>
+</div>
+<section><b>Developer options</b>
+<label>Side <select id="side"><option value="left">Left</option><option value="right">Right</option></select></label>
+<div id="sliders"></div>
+<button id="reset">Reset to default</button></section>
+<p>Preview only: stats, music, apps and settings are simulated. Open the + icon in the dock to add shortcuts.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const defs={pos:['Vertical position (%)',0,100,30],vis:['Visible icons',3,7,3],gap:['Icon gap (px)',0,30,16],ico:['Icon size (px)',16,32,24],fade:['Edge fade (%)',0,100,0],wid:['Dock width (px)',40,80,56],pw:['Panel width (px)',120,240,170],op:['Opacity (%)',30,100,100],hold:['Hold time (ms)',100,1000,500],swipe:['Swipe distance (px)',20,100,40],tabh:['Closed tab height (px)',50,200,110]};
+const I=d=>`<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+const EDIT='M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z';
+const all={
+stats:[I('M7 6h10a5 5 0 015 5l1 6c0 4-3 3-6-1H7c-3 4-6 5-6 1l1-6a5 5 0 015-5zm0 2v2H5v2h2v2h2v-2h2v-2H9V8zm10 2a1.5 1.5 0 100 3 1.5 1.5 0 000-3z'),'Stats','tool'],
+music:[I('M9 4l11-2v15a3.5 3 0 11-2-2.7V7l-7 1.3V19a3.5 3 0 11-2-2.7z'),'Music','tool'],
+clip:[I('M8 3h2a2 2 0 014 0h2v2h3v17H5V5h3zm0 7v2h8v-2zm0 5v2h8v-2z'),'Clipboard','tool'],
+torch:[I('M6 2h12v3H6zM6 6h12l-3 5v11H9V11zm6 6a1.3 1.3 0 100 3 1.3 1.3 0 000-3z'),'Torch','tool'],
+timer:[I('M5 2h14v3h-2c0 4-3 5-3 7s3 3 3 7h2v3H5v-3h2c0-4 3-5 3-7S7 9 7 5H5z'),'Timer','tool'],
+yt:[I('M7 4l13 8-13 8z'),'YouTube','app'],
+chat:[I('M3 4h18v13H9l-6 5z'),'Chat','app'],
+cam:[I('M8 5l2-2h4l2 2h5v15H3V5zm4 3a4.5 4.5 0 100 9 4.5 4.5 0 000-9z'),'Camera','app'],
+calc:[I('M5 2h14v20H5zm2 2v4h10V4zm0 6v2h2v-2zm4 0v2h2v-2zm4 0v2h2v-2zm-8 4v2h2v-2zm4 0v2h2v-2zm4 0v2h2v-2z'),'Calculator','app'],
+maps:[I('M12 2a7 7 0 017 7c0 5-7 13-7 13S5 14 5 9a7 7 0 017-7zm0 4a3 3 0 100 6 3 3 0 000-6z'),'Maps','app'],
+wifi:[I('M12 20l3-4a5 5 0 00-6 0zM5 12l2 2a7 7 0 0110 0l2-2a10 10 0 00-14 0zM1 8l2 2a13 13 0 0118 0l2-2a16 16 0 00-22 0z'),'Wi-Fi','setting'],
+bt:[I('M11 2l7 6-4 4 4 4-7 6v-8l-4 3-1.5-1.5L10 12 5.5 8.5 7 7l4 3zm2 4.5V10l2-2zm0 7V17.5l2-2z'),'Bluetooth','setting'],
+disp:[I('M4 6h9v2H4zm11-1h2v4h-2zm0 1h5v2h-5zM4 16h5v2H4zm7-1h2v4h-2zm0 1h9v2h-9z'),'Display','setting']};
+let S=48,LEN=240,sp=1,shown=1,dragged=false,dirty=true,btns=[];
+const bump=(w,H,F,L)=>{const X=n=>L?n*w:w-n*w;return `path('M${X(0)} 0C${X(0)} ${.6*F} ${X(1)} ${.4*F} ${X(1)} ${F}L${X(1)} ${H-F}C${X(1)} ${H-.4*F} ${X(0)} ${H-.6*F} ${X(0)} ${H}Z')`};
+/* Straight vertical motion. Icons shrink and fade smoothly near the top and bottom edge. */
+function place(q,anim){shown=q;const half=v.vis/2,z=Math.min(.5+v.fade/100*2,half-.5);
+btns.forEach((b,i)=>{const dd=i-q,a=Math.abs(dd),t=Math.min(1,Math.max(0,(a-(half-z))/z)),e=t*t*(3-2*t);
+b.style.transition=anim?'transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s':'none';
+b.style.transform=`translateY(${dd*S}px) scale(${1-.6*e})`;b.style.opacity=1-e;b.style.pointerEvents=e>.7?'none':'auto'})}
+const buzz=n=>navigator.vibrate&&navigator.vibrate(n);
+let v={},items,open=false,cur=null,playing=false,torch=false,apps=[],side='left',pack='default';const col={stats:'#7cf',music:'#f7a',clip:'#fc6',torch:'#ff6',timer:'#9f9',yt:'#f55',chat:'#6df',cam:'#c9f',calc:'#fa6',maps:'#6e9',wifi:'#6cf',bt:'#69f',disp:'#fd8',edit:'#fff'};
+function reset(){for(const k in defs)v[k]=defs[k][3];items=['stats','music','clip','torch','timer'];side='left';pack='default';$('side').value=side;
+$('sliders').innerHTML=Object.entries(defs).map(([k,d])=>`<label>${d[0]}: <b id="o_${k}">${v[k]}</b><input type="range" data-k="${k}" min="${d[1]}" max="${d[2]}" value="${v[k]}"></label>`).join('');cur=null;sp=shown=1;dirty=true;draw()}
+function build(){$('list').innerHTML=[...items,'edit'].map(k=>`<button data-i="${k}" aria-label="${k==='edit'?'Edit':all[k][1]}">${k==='edit'?I(EDIT):all[k][0]}</button>`).join('');btns=[...$('list').children]}
+function draw(){
+const L=side==='left',s=v.ico+v.gap,len=v.vis*s,F=34,H=len+2*F,w=v.wid;S=s;LEN=len;
+const t=$('tab'),d=$('dock'),p=$('panel');
+for(const e of[t,d,p]){e.style.left=e.style.right='auto';e.style.opacity=v.op/100}
+t.style[side]=d.style[side]='0';t.style.justifyContent=L?'flex-start':'flex-end';
+t.firstElementChild.style.clipPath=bump(14,v.tabh,Math.min(36,v.tabh/3),L);
+t.style.height=v.tabh+'px';t.style.top=(560-v.tabh)*v.pos/100+'px';t.style.display=open?'none':'flex';
+d.classList.toggle('hide',!open);d.style.setProperty('--off',L?'-100%':'100%');
+d.style.height=H+'px';d.style.width=w+'px';d.style.top=(560-H)*v.pos/100+'px';d.style.clipPath=bump(w,H,F,L);
+const wr=$('wrap');wr.style.marginTop=F+'px';wr.style.height=len+'px';
+if(dirty){build();dirty=false}
+sp=Math.max(0,Math.min(sp,items.length));
+btns.forEach(b=>{b.classList.toggle('on',b.dataset.i===cur);b.style.top=(len-s)/2+'px';b.style.height=s+'px';b.style.fontSize=v.ico+'px';b.style.color=pack==='default'?'#fff':pack==='neon'?'#6ff':col[b.dataset.i]||'#fff'});$('list').className=pack==='neon'?'neon':pack==='round'?'round':'';
+place(shown,false);d.offsetWidth;place(sp,true);
+p.classList.toggle('hide',!(open&&cur));p.style.setProperty('--off',L?'-24px':'24px');p.style.width=v.pw+'px';p[0]=0;p.style[side]=w+8+'px';p.style.top=Math.min((560-H)*v.pos/100+F,200)+'px';
+if(cur)p.innerHTML=body()}
+function body(){
+if(cur==='stats')return '<b>Phone stats</b>'+[['RAM used','5.4 GB'],['RAM free','6.6 GB'],['Storage used','142 GB'],['Storage left','114 GB'],['Battery temp','36°C']].map(r=>`<div class="row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('');
+if(cur==='music')return `<b>${playing?'Playing':'Paused'}</b><div class="row"><button>⏮</button><button data-a="play">${playing?'⏸':'▶'}</button><button>⏭</button></div>${apps.map(a=>`<button>${a}</button>`).join('')}<button data-a="app">+ Add music app</button>`;
+if(cur==='clip')return '<b>Latest copy</b><p>Sample copied text</p>';
+if(cur==='torch')return `<b>Torch is ${torch?'on 💡':'off'}</b>`;
+if(cur==='timer')return '<b>Timer</b><div class="row"><button>1m</button><button>5m</button><button>10m</button></div>';
+if(cur==='edit')return '<b>Edit dock</b><div class="row"><span>Side</span><span>'+['left','right'].map(x=>`<button data-side="${x}" class="${side===x?'sel':''}">${x==='left'?'Left':'Right'}</button>`).join('')+'</span></div><div style="font-size:13px;opacity:.7">Icon pack (simulated)</div><div>'+[['default','Default'],['color','Colour'],['round','Round'],['neon','Neon']].map(x=>`<button data-pack="${x[0]}" class="${pack===x[0]?'sel':''}">${x[1]}</button>`).join('')+'</div><div style="opacity:.7;font-size:13px;margin-top:8px">Tap + to add an app or phone-setting shortcut.</div>'+Object.keys(all).map(k=>{const on=items.includes(k);return `<div class="row"><span>${all[k][0]} ${all[k][1]} <small style="opacity:.6">${all[k][2]}</small></span><span>${on?`<button data-up="${k}" aria-label="Move up">↑</button>`:''}<button data-t="${k}">${on?'−':'+'}</button></span></div>`}).join('');
+if(cur)return `<b>${all[cur][1]}</b><p>${all[cur][2]==='setting'?'Would open the phone’s '+all[cur][1]+' settings.':'The app would open here.'}</p>`;
+return ''}
+let timer,armed=false,x0=0;
+$('tab').onpointerdown=e=>{x0=e.clientX;armed=false;$('tab').setPointerCapture(e.pointerId);timer=setTimeout(()=>{armed=true;$('hint').textContent='Now swipe inward';buzz(30)},v.hold)};
+$('tab').onpointermove=e=>{if(armed&&(side==='left'?e.clientX-x0:x0-e.clientX)>v.swipe){armed=false;open=true;sp=1;$('hint').textContent='Scroll the dock. Tap outside to close';draw()}};
+$('tab').onpointerup=$('tab').onpointercancel=()=>{clearTimeout(timer);armed=false;if(!open)$('hint').textContent='Hold the black edge tab, then swipe inward'};
+$('tab').oncontextmenu=e=>e.preventDefault();
+$('phone').onclick=e=>{const b=e.target.closest('button');
+if(!b){if(open&&!e.target.closest('#dock,#panel,#tab')){open=false;cur=null;draw()}return}
+const s=b.dataset;
+if(s.i){sp=[...items,'edit'].indexOf(s.i);cur=cur===s.i?null:s.i;if(s.i==='torch')torch=!torch}
+if(s.a==='play')playing=!playing;
+if(s.side){side=s.side;$('side').value=side}
+if(s.pack)pack=s.pack;
+if(s.a==='app'&&!apps.includes('Spotify'))apps.push('Spotify');
+if(s.t){items=items.includes(s.t)?items.filter(k=>k!==s.t):[...items,s.t];dirty=true}
+if(s.up){const i=items.indexOf(s.up);if(i>0){[items[i-1],items[i]]=[items[i],items[i-1]];dirty=true}}
+const sc=$('panel').scrollTop;draw();$('panel').scrollTop=sc};
+$('sliders').oninput=e=>{const k=e.target.dataset.k;v[k]=+e.target.value;$('o_'+k).textContent=v[k];open=k!=='tabh'&&k!=='hold'&&k!=='swipe';draw()};
+$('side').onchange=e=>{side=e.target.value;draw()};
+$('reset').onclick=reset;
+function close(){open=false;cur=null;$('hint').textContent='Hold the black edge tab, then swipe inward';draw()}
+let sx=0,sy=0,down=false,p0=0,lastR=0;
+for(const id of['dock','panel']){const el=$(id);
+el.onpointerdown=e=>{down=true;dragged=false;sx=e.clientX;sy=e.clientY;p0=sp;lastR=Math.round(sp)};
+el.onpointermove=e=>{if(!down)return;const dx=(e.clientX-sx)*(side==='left'?-1:1);const dy=e.clientY-sy;
+if(dx>35&&dx>Math.abs(dy)){down=false;dragged=true;buzz(15);close();return}
+if(id==='dock'&&Math.abs(dy)>6){dragged=true;sp=Math.max(0,Math.min(p0-dy/S,items.length));place(sp,false);const q=Math.round(sp);if(q!==lastR){lastR=q;buzz(10)}}};
+el.onpointerup=el.onpointercancel=()=>{if(down&&id==='dock'&&dragged){sp=Math.round(sp);place(sp,true)}down=false}}
+$('dock').addEventListener('wheel',e=>{e.preventDefault();sp=Math.max(0,Math.min(Math.round(sp)+Math.sign(e.deltaY),items.length));place(sp,true)},{passive:false});
+$('dock').addEventListener('click',e=>{if(dragged){e.stopPropagation();dragged=false}else buzz(12)},true);
+document.addEventListener('click',e=>{const path=e.composedPath();if(open&&!path.includes($('phone'))&&!path.some(n=>n.tagName==='SECTION'))close()});
+reset();
+</script></body></html>
